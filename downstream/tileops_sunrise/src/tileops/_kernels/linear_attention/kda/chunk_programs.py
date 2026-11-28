@@ -119,7 +119,7 @@ def chunk_prepare_program(
     l2norm: bool,
     total_tokens: int,
     num_seqs: int,
-    threads: int = 256,
+    threads: int | None = None,
     lean: bool = False,
     *,
     gate_mode: str = "channel",
@@ -140,6 +140,9 @@ def chunk_prepare_program(
     rescaled against their block's reference row while the chunk stays within
     `centred_bounds`; raw gates and any other chunk form each entry from its pair's decay.
     """
+    if threads is None:
+        threads = 128 if ptpu and gate_mode == "channel" and gate_in_kernel else 256
+
     BT = chunk_size
     tiling = GroupTiling(num_seqs, chunk_size)
     num_chunks = tiling.tile_upper_bound(total_tokens)
@@ -465,12 +468,13 @@ def chunk_prepare_program(
                     if gate_in_kernel:
                         prefix(g, a_log, dt_bias, gc_s, bos, ihv, rows)
                         T.sync_threads()
-                        T.copy(gc_s, acc)
+                        if not ptpu:
+                            T.copy(gc_s, acc)
                     else:
                         T.clear(acc)
                         T.gemm(mask_s if lean else m_s, b_s, acc)
                     for i, j in T.Parallel(BT, K):
-                        gc_s[i, j] = acc[i, j] * LOG2E
+                        gc_s[i, j] = (gc_s[i, j] if ptpu and gate_in_kernel else acc[i, j]) * LOG2E
                 elif gate_mode == "head":
                     for i, j in T.Parallel(BT, K):
                         gc_s[i, j] = T.if_then_else(

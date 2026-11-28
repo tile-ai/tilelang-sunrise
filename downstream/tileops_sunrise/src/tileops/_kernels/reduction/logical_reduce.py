@@ -445,7 +445,10 @@ def _staged_count_kernel(M: int, N: int, unit_dtype: str, tile_n: int):
     mask = {"int16": 0x7FFF, "int32": 0x7FFFFFFF}[unit_dtype]
     out_dtype = "int64"
 
-    @tilelang.jit(out_idx=[1])
+    @tilelang.jit(
+        out_idx=[1],
+        pass_configs={tilelang.PassConfigKey.TL_DISABLE_REMOVE_REDUNDANT_SYNCS: True},
+    )
     def _func(threads):
         def one_if_nonzero(unit):
             magnitude = unit & T.cast(mask, unit_dtype)
